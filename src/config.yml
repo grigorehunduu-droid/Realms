@@ -1,0 +1,11 @@
+﻿# Port of the map website (squaremap map + realms). Open http://localhost:<port>
+web-port: 8125
+# Password for editing on the website. Leave empty: one is made for you.
+# See it in game with /realm password (owner/admin only).
+editor-password: ''
+# Show "Entering <empire>" on screen when players walk into a realm.
+enter-messages: true
+# The public link to the map (used for /realm mymap personal links).
+public-url: ''
+# Most chunks one realm can claim with /realm claim.
+max-claims: 5000

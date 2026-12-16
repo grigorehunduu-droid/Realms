@@ -1,0 +1,15 @@
+name: Realms
+version: '1.0.0'
+main: winter.realms.Realms
+api-version: '26.2'
+depend: [squaremap]
+description: Empires, regions and cities on the web map.
+commands:
+  realm:
+    description: Draw empires, regions and cities on the web map.
+    usage: /realm help
+    aliases: [realms, empire]
+permissions:
+  realms.edit:
+    description: Create, change and delete realms.
+    default: op
