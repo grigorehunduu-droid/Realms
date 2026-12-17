@@ -392,8 +392,10 @@ public final class Realms extends JavaPlugin implements Listener {
                     String err = check(r);
                     if (err != null) { sendText(ex, 400, "text/plain", "Bad realm " + (r == null ? "" : r.name) + ": " + err); return; }
                 }
-                synchronized (lock) { realms = new ArrayList<>(incoming); }
+                List<String[]> changes;
+                synchronized (lock) { changes = warChanges(realms, incoming); realms = new ArrayList<>(incoming); }
                 save();
+                if (!changes.isEmpty()) Bukkit.getScheduler().runTask(this, () -> { for (String[] c : changes) announce(c[0].equals("war"), c[1], c[2]); });
                 sendText(ex, 200, "text/plain", "saved");
                 return;
             }
@@ -513,6 +515,7 @@ public final class Realms extends JavaPlugin implements Listener {
             s.sendMessage(msg("/realm city <name> [color] - city pin where you stand"));
             s.sendMessage(msg("/realm king <realm> <player> | color <name> <color> | desc <name> <text> | delete <name>"));
             s.sendMessage(msg("/realm manhunt start|stop | password"));
+            s.sendMessage(msg("/realm war <realm> <realm> | peace <realm> <realm> | wars"));
             s.sendMessage(msg("Use _ for spaces in names. Colors: " + String.join(", ", new TreeSet<>(COLORS.keySet())) + " or #hex"));
         }
     }
@@ -620,6 +623,16 @@ public final class Realms extends JavaPlugin implements Listener {
                 save();
                 return true;
             }
+            case "wars" -> {
+                List<String[]> pairs = new ArrayList<>();
+                synchronized (lock) {
+                    for (Realm x : realms) for (Realm y : realms)
+                        if (x.id.compareTo(y.id) < 0 && atWar(x, y)) pairs.add(new String[]{nice(x.name), nice(y.name)});
+                }
+                if (pairs.isEmpty()) s.sendMessage(msg("Peace everywhere. No wars."));
+                else for (String[] w : pairs) s.sendMessage(Component.text("⚔ " + w[0] + " vs " + w[1], NamedTextColor.RED));
+                return true;
+            }
             case "flag" -> {
                 if (a.length < 3) { s.sendMessage(err("/realm flag <realm> <emoji>")); return true; }
                 Realm r = find(a[1]);
@@ -652,6 +665,20 @@ public final class Realms extends JavaPlugin implements Listener {
                 else if (PLAYER.matcher(a[2]).matches()) r.king = a[2];
                 else { s.sendMessage(err("Bad player name.")); return true; }
                 save(); s.sendMessage(msg(r.king == null ? nice(r.name) + " has no king now." : a[2] + " is now the ruler of " + nice(r.name) + "!"));
+                return true;
+            }
+            case "war", "peace" -> {
+                if (a.length < 3) { s.sendMessage(err("/realm " + sub + " <realm> <realm>")); return true; }
+                Realm x = find(a[1]), y = find(a[2]);
+                if (x == null || y == null) { s.sendMessage(err("No realm called " + (x == null ? a[1] : a[2]))); return true; }
+                if (x == y) { s.sendMessage(err("A realm can't fight itself.")); return true; }
+                boolean war = sub.equals("war");
+                synchronized (lock) {
+                    if (war == atWar(x, y)) { s.sendMessage(err(nice(x.name) + " and " + nice(y.name) + (war ? " are already at war." : " are not at war."))); return true; }
+                    setRel(x, y, war); setRel(y, x, war);
+                }
+                save();
+                announce(war, x.name, y.name);
                 return true;
             }
             case "delete" -> {
@@ -736,13 +763,18 @@ public final class Realms extends JavaPlugin implements Listener {
         if (a.length == 1) {
             List<String> subs = new ArrayList<>(List.of("help", "here", "list", "info", "mymap", "newlink", "claim", "unclaim", "member", "flag"));
             if (s.hasPermission("realms.edit")) subs.addAll(List.of("kingdom", "empire", "region", "point", "undo", "finish", "cancel", "city",
-                    "king", "color", "desc", "delete", "password", "manhunt"));
+                    "king", "color", "desc", "delete", "password", "manhunt", "war", "peace"));
+            subs.add("wars");
             for (String x : subs) if (x.startsWith(a0)) out.add(x);
             return out;
         }
         if (a.length == 2 && a0.equals("member")) return List.of("add", "remove");
         if (a.length == 2 && a0.equals("manhunt")) return List.of("start", "stop");
         int nameIdx = a0.equals("member") ? 3 : 2;
+        if ((a.length == 2 || a.length == 3) && (a0.equals("war") || a0.equals("peace"))) {
+            synchronized (lock) { for (Realm r : realms) if (r.name.toLowerCase(Locale.ROOT).startsWith(a[a.length - 1].toLowerCase(Locale.ROOT))) out.add(r.name); }
+            return out;
+        }
         if (a.length == nameIdx && List.of("delete", "color", "desc", "info", "king", "flag", "claim", "unclaim", "member").contains(a0)) {
             synchronized (lock) { for (Realm r : realms) if (r.name.toLowerCase(Locale.ROOT).startsWith(a[a.length - 1].toLowerCase(Locale.ROOT))) out.add(r.name); }
             return out;
@@ -752,6 +784,52 @@ public final class Realms extends JavaPlugin implements Listener {
             return out;
         }
         return null; // player names
+    }
+
+    // ------------------------------------------------------------------ wars
+
+    private static boolean has(List<String> l, Realm r) {
+        if (l == null) return false;
+        for (String s : l) if (s.equals(r.id) || s.equalsIgnoreCase(r.name)) return true;
+        return false;
+    }
+
+    /** At war if either side says so. */
+    static boolean atWar(Realm x, Realm y) { return has(x.wars, y) || has(y.wars, x); }
+
+    /** war = put y in x's war list (and out of its allies); peace = take it out. */
+    private static void setRel(Realm x, Realm y, boolean war) {
+        if (x.wars == null) x.wars = new ArrayList<>();
+        x.wars.removeIf(s -> s.equals(y.id) || s.equalsIgnoreCase(y.name));
+        if (war) {
+            x.wars.add(y.id);
+            if (x.allies != null) x.allies.removeIf(s -> s.equals(y.id) || s.equalsIgnoreCase(y.name));
+        }
+    }
+
+    /** Wars that started or ended between the old and the new map (from the web editor). */
+    private static List<String[]> warChanges(List<Realm> before, List<Realm> after) {
+        List<String[]> out = new ArrayList<>();
+        for (int i = 0; i < after.size(); i++) for (int j = i + 1; j < after.size(); j++) {
+            Realm x = after.get(i), y = after.get(j);
+            if (x == null || y == null || x.id == null || y.id == null) continue;
+            Realm ox = null, oy = null;
+            for (Realm o : before) { if (x.id.equals(o.id)) ox = o; if (y.id.equals(o.id)) oy = o; }
+            boolean was = ox != null && oy != null && atWar(ox, oy), is = atWar(x, y);
+            if (was != is) out.add(new String[]{is ? "war" : "peace", x.name, y.name});
+        }
+        return out;
+    }
+
+    private void announce(boolean war, String x, String y) {
+        Component title = war ? Component.text("⚔ WAR ⚔", NamedTextColor.DARK_RED) : Component.text("☮ PEACE ☮", NamedTextColor.GREEN);
+        Component sub = Component.text(nice(x) + (war ? " is at war with " : " made peace with ") + nice(y), war ? NamedTextColor.RED : NamedTextColor.AQUA);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.showTitle(Title.title(title, sub, Title.Times.times(Duration.ofMillis(300), Duration.ofMillis(3500), Duration.ofMillis(800))));
+            p.playSound(p.getLocation(), war ? org.bukkit.Sound.ENTITY_WITHER_SPAWN : org.bukkit.Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, war ? 0.8f : 1f);
+        }
+        Bukkit.broadcast(war ? Component.text("⚔ WAR! " + nice(x) + " and " + nice(y) + " are now at war. Their guards will attack each other's people.", NamedTextColor.RED)
+                : Component.text("☮ " + nice(x) + " and " + nice(y) + " made peace.", NamedTextColor.GREEN));
     }
 
     // ------------------------------------------------------------------ entering realms

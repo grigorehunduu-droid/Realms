@@ -104,6 +104,7 @@
     '#realms-panel button,#realms-panel select{background:#3a3f55;color:#fff;border:0;border-radius:6px;padding:5px 8px;margin:2px 2px 2px 0;cursor:pointer;font-size:12px}',
     '#realms-panel button:hover{background:#525a7a}',
     '#realms-panel button.red{background:#c62828}#realms-panel button.go{background:#2e7d32}#realms-panel button.on{background:#f9a825;color:#000}',
+    '#realms-panel .rp-worlds{display:flex;gap:4px;margin-bottom:6px}#realms-panel .rp-worlds button{flex:1;margin:0;padding:5px 2px}',
     '#realms-panel input.search{width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #444;background:#111;color:#eee;margin-bottom:4px}',
     '#realms-panel .res{background:#111;border-radius:6px;margin-bottom:6px}',
     '#realms-panel .res div{padding:4px 8px;cursor:pointer}#realms-panel .res div:hover{background:#2a2f45}',
@@ -231,6 +232,11 @@
       h += '<button class="go" id="rp-rs-save">✔ Save</button><button class="red" id="rp-rs-cancel">✖ Cancel</button>';
       panel.innerHTML = h; return;
     }
+    h += '<div class="rp-worlds">';
+    [['minecraft:overworld', '🌍 Overworld'], ['minecraft:the_nether', '🔥 Nether'], ['minecraft:the_end', '🌌 End']].forEach(function (d) {
+      h += '<button data-world="' + d[0] + '" class="' + (world === d[0] ? 'on' : '') + '">' + d[1] + '</button>';
+    });
+    h += '</div>';
     h += '<input class="search" id="rp-search" placeholder="🔎 Search places, players or X Z" value="' + esc(searchText) + '">';
     h += searchResults();
     h += '<div><button id="rp-measure" class="' + (measure ? 'on' : '') + '">📏 Measure</button>';
@@ -281,8 +287,19 @@
     if (e.target.id === 'rp-history') showHistory(e.target.value || null);
   });
   panel.addEventListener('click', function (e) {
-    var t = e.target.closest('[id],[data-go],[data-new],[data-act]');
+    var t = e.target.closest('[id],[data-go],[data-new],[data-act],[data-world]');
     if (!t) return;
+    if (t.dataset.world) {
+      if (t.dataset.world === world) return;
+      // same spot on the other side: overworld <-> nether is 8:1, the end starts at its island
+      var c = toXZ(map.getCenter()), x = c[0], z = c[1];
+      if (t.dataset.world === 'minecraft:the_end') { x = 0; z = 0; }
+      else if (world === 'minecraft:overworld' && t.dataset.world === 'minecraft:the_nether') { x /= 8; z /= 8; }
+      else if (world === 'minecraft:the_nether' && t.dataset.world === 'minecraft:overworld') { x *= 8; z *= 8; }
+      else if (world === 'minecraft:the_end') { x = 0; z = 0; }
+      jump(t.dataset.world, x, z, 2);
+      return;
+    }
     if (t.id === 'rp-toggle' || t.closest('#rp-toggle')) { open = !open; renderPanel(); return; }
     if (t.dataset.act) return; // handled by the document listener
     if (t.dataset.go) { go(t.dataset.go); return; }
