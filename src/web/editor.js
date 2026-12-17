@@ -263,7 +263,8 @@
     else if (!editing) h += '<button id="rp-edit">✏️ Edit map</button>';
     else {
       TYPES.forEach(function (t) { h += '<button data-new="' + t + '">+ ' + ONE[t] + '</button>'; });
-      h += '<div class="hint">✏️ edit, 🗑️ delete. Click things on the map for more.</div><button class="red" id="rp-stop">Stop editing</button>';
+      h += '<div class="hint">✏️ edit, 🗑️ delete. Click things on the map for more.</div>';
+      h += '<button id="rp-upload">🏗️ Upload build file</button><button class="red" id="rp-stop">Stop editing</button>';
     }
     panel.innerHTML = h + '</div>';
   }
@@ -288,6 +289,7 @@
     if (t.dataset.new) { chooseMode(t.dataset.new); return; }
     if (t.id === 'rp-edit') login();
     if (t.id === 'rp-stop') { editing = false; draw(); }
+    if (t.id === 'rp-upload') uploadBuild();
     if (t.id === 'rp-measure') { measure = measure ? null : { points: [] }; toolLayer.clearLayers(); map.closePopup(); draw(); }
     if (t.id === 'rp-finish') finishDraft();
     if (t.id === 'rp-undo' && draft) { draft.points.pop(); drawDraft(); renderPanel(); }
@@ -482,6 +484,25 @@
     }
   }
   function fmt(s) { s = Math.round(s); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
+
+  // ------------------------------------------------------------------ build files for the Worker Nulls
+  function uploadBuild() {
+    modal('<div><b>🏗️ Upload a build file</b></div><div class="hint">.litematic (Litematica), .schem (WorldEdit) or .nbt (structure block), max 20 MB.</div>' +
+      '<input id="rm-file" type="file" accept=".litematic,.schem,.nbt"><div id="rm-msg" class="hint"></div>' +
+      '<button class="go" id="rm-ok">Upload</button><button id="rm-x">Close</button>', function (b) {
+      b.querySelector('#rm-x').onclick = closeModal;
+      b.querySelector('#rm-ok').onclick = function () {
+        var f = b.querySelector('#rm-file').files[0], msg = b.querySelector('#rm-msg');
+        if (!f) { msg.textContent = 'Pick a file first.'; return; }
+        if (!/\.(litematic|schem|nbt)$/i.test(f.name)) { msg.textContent = 'Only .litematic, .schem or .nbt files.'; return; }
+        if (f.size > 20000000) { msg.textContent = 'Too big (max 20 MB).'; return; }
+        msg.textContent = 'Uploading...';
+        fetch('realms/upload?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'X-Realms-Password': pw }, body: f })
+          .then(function (res) { return res.text().then(function (t) { msg.textContent = t; }); })
+          .catch(function () { msg.textContent = 'Upload failed.'; });
+      };
+    });
+  }
 
   // ------------------------------------------------------------------ editing
   function login() {

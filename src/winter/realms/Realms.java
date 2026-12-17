@@ -353,6 +353,30 @@ public final class Realms extends JavaPlugin implements Listener {
                     }
                 }
             }
+            if (path.equals("/realms/upload") && method.equals("POST")) { // build files for OrbitalWolves Worker Nulls
+                if (!passwordOk(ex.getRequestHeaders().getFirst("X-Realms-Password"))) {
+                    sendText(ex, 403, "text/plain", "Wrong password (or too many tries, wait a minute)."); return;
+                }
+                String q = ex.getRequestURI().getRawQuery();
+                String name = q != null && q.startsWith("name=") ? java.net.URLDecoder.decode(q.substring(5), StandardCharsets.UTF_8) : "";
+                name = name.replace(' ', '_');
+                String low = name.toLowerCase(Locale.ROOT);
+                if (!name.matches("[A-Za-z0-9_.()\\-]{1,80}") || name.contains("..")
+                        || !(low.endsWith(".litematic") || low.endsWith(".schem") || low.endsWith(".nbt"))) {
+                    sendText(ex, 400, "text/plain", "Bad file name. Use letters, numbers, - and _, ending in .litematic, .schem or .nbt"); return;
+                }
+                byte[] body = ex.getRequestBody().readNBytes(20_000_001);
+                if (body.length > 20_000_000) { sendText(ex, 413, "text/plain", "Too big (max 20 MB)."); return; }
+                if (body.length < 3 || (body[0] & 0xFF) != 0x1F || (body[1] & 0xFF) != 0x8B) {
+                    sendText(ex, 400, "text/plain", "That is not a real build file."); return;
+                }
+                File dir = new File(getDataFolder().getParentFile(), "OrbitalWolves/schematics");
+                dir.mkdirs();
+                Files.write(new File(dir, name).toPath(), body);
+                getLogger().info("Build file uploaded on the website: " + name + " (" + body.length / 1024 + " KB)");
+                sendText(ex, 200, "text/plain", "Uploaded! In game: /worker build " + name.substring(0, name.lastIndexOf('.')));
+                return;
+            }
             if ((path.equals("/realms/save") || path.equals("/realms/login")) && method.equals("POST")) {
                 if (!passwordOk(ex.getRequestHeaders().getFirst("X-Realms-Password"))) {
                     sendText(ex, 403, "text/plain", "Wrong password (or too many tries, wait a minute)."); return;
